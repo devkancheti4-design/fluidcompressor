@@ -53,3 +53,13 @@ The above license notice shall be included in all copies of the datasets.
 
 Wenting Zhao, Xiang Ren, Jack Hessel, Claire Cardie, Yejin Choi, Yuntian Deng. WildChat: 1M ChatGPT Interaction Logs
 in the Wild. In ICLR, 2024.
+
+## FluidFast
+
+- **libbsc 3.4.0** by Ilya Grebnov, in `third_party/libbsc/`, Apache License 2.0 (`third_party/libbsc/LICENSE`).
+  Unmodified; it includes libsais.
+- **zstd**, linked at build time (not included), BSD licence, by Meta Platforms, Inc.
+- **Test data** (not included; `bench/fast/get_public_data.sh` downloads it):
+  - Loghub, Zenodo record 8196385 (CC-BY-4.0): Jieming Zhu, Shilin He, Pinjia He, Jinyang Liu, Michael R. Lyu,
+    "Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics", ISSRE 2023;
+  - WildChat-1M (ODC-BY): Allen Institute for AI.

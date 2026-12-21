@@ -1,0 +1,4 @@
+zstd -3 alone  312109709 c=0.41 d=1.73 exact
+ewt+zstd -3     290736485 c=3.41+0.74 d=1.47+3.10 exact
+zstd -19 --long=27 alone  228765570 c=80.61 d=1.35 exact
+ewt+zstd -19 --long=27     215546771 c=3.41+48.43 d=1.11+2.85 exact

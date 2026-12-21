@@ -1,0 +1,9 @@
+hashes ok
+logs_holdout.log zstd-3 54150307 c(s,GB)=0.22 0.15 cpu=1.18 d(s,GB)=0.57 0.01 cpu=0.74 exact
+logs_holdout.log zstd-19 --long=27 34165888 c(s,GB)=102.48 1.52 cpu=447.68 d(s,GB)=0.64 0.14 cpu=0.65 exact
+logs_holdout.log bsc-b1000e2 29377454 c(s,GB)=17.20 2.88 cpu=16.55 d(s,GB)=8.88 2.84 cpu=8.32 exact
+logs_holdout.log fluidlog 26619253 c(s,GB)=37.58 2.75 cpu=35.63 d(s,GB)=7.38 2.15 cpu=7.18 exact
+chat_sealed.jsonl zstd-3 194658814 c(s,GB)=0.62 0.17 cpu=3.43 d(s,GB)=1.53 0.01 cpu=1.75 exact
+chat_sealed.jsonl zstd-19 --long=27 138114045 c(s,GB)=105.83 2.16 cpu=480.06 d(s,GB)=1.45 0.14 cpu=1.58 exact
+chat_sealed.jsonl bsc-b1000e2 104189038 c(s,GB)=29.07 4.20 cpu=28.09 d(s,GB)=21.74 4.08 cpu=20.42 exact
+chat_sealed.jsonl fluidlog 68203461 c(s,GB)=32.69 3.59 cpu=30.34 d(s,GB)=37.85 3.21 cpu=32.32 exact

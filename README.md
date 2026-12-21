@@ -7,6 +7,28 @@ transcripts, AI-API responses (embeddings, token log-probabilities) or binary. I
 context-mixing coder study that memory first, then compresses the file. Every round trip is exact, and the archive is the
 same, byte for byte, on every machine: an Apple M4 Pro on macOS and an Intel Core i3 on Windows produce identical files.
 
+## FluidFast: the fast variant for logs and AI transcripts
+
+`./build_fast.sh` builds `fluidfast` and `fluidlog`. They need libzstd; libbsc 3.4.0 is included.
+
+```sh
+./fluidlog c app.log app.flg     # logs or JSON lines; the mode is detected
+./fluidlog d app.flg app.log
+```
+
+Results on public data (12 threads, every round trip exact):
+
+| sealed or holdout file | zstd -19 --long | fluidlog | difference |
+|---|---:|---:|---:|
+| Loghub HDFS logs, 1.00 GB | 62,019,359 | 46,132,207 | **−25.6%** |
+| Loghub HDFS holdout, 578 MB | 34,165,888 | 26,619,253 | **−22.1%** |
+| WildChat-1M JSONL, 921 MB | 138,114,045 | 67,834,522 | **−50.9%** |
+
+On AWS list prices fetched 21 Dec 2026, storing a raw TB for a year in S3 Standard costs $13.58 for logs and $21.30 for AI
+chat, against $23.56 and $46.32 with zstd -19. Decompression is 10–20 times slower than zstd's, so FluidFast suits data
+that is written once and read rarely. Full results, the cost model and the scripts that rebuild every number:
+`bench/fast/RESULTS_FAST.md` and `bench/fast/COST.md`.
+
 ## Results
 
 ### Sealed test: 38 files the design never touched

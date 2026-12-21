@@ -1,0 +1,10 @@
+bsc  -b25 195724082 c=17.84 d=14.28 exact
+ours b25 e1 189837100 c=16.92 d=15.14 exact
+ours b25 e0 708231168 c=38.96 d=0.05 BAD
+ours b64 e1 181674606 c=17.96 d=14.83 exact
+ours b128 e0 805404672 c=11.11 d=0.06 BAD
+bsc  -b25e2 194268326 c=23.80 d=22.03 exact
+ours b25 e2 188255024 c=22.87 d=22.14 exact
+bsc  -b1000e2 164205798 c=27.99 d=19.93 exact
+ours b1000 e2 162358454 c=25.25 d=20.45 exact
+ours b1000 e1 163574038 c=21.55 d=14.14 exact

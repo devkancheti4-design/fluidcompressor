@@ -1,0 +1,17 @@
+{
+ "source": "AWS Price List Bulk API, us-east-1 offer files (https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<service>/current/us-east-1/index.json)",
+ "fetched_at": "2026-12-21T14:31:02Z",
+ "s3_publication": "2026-12-14T23:07:27Z",
+ "fargate_publication": "2026-12-10T17:55:00Z",
+ "storage_usd_per_gb_month": {
+  "S3 Standard (first 50 TB)": 0.023,
+  "S3 Standard-IA": 0.0125,
+  "S3 Glacier Instant Retrieval": 0.004,
+  "S3 Glacier Flexible Retrieval": 0.0036,
+  "S3 Glacier Deep Archive": 0.00099
+ },
+ "compute": {
+  "Fargate ARM vCPU-hour": 0.03238,
+  "Fargate ARM GB-hour": 0.00356
+ }
+}

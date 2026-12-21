@@ -1,0 +1,9 @@
+hashes ok
+logs_sealed.log zstd-3 97701828 c(s,GB)=0.15 0.16 d(s,GB)=3.52 0.01 exact
+logs_sealed.log zstd-19 --long=27 62019359 c(s,GB)=58.39 2.24 d(s,GB)=2.07 0.14 exact
+logs_sealed.log bsc-b1000e2 52075954 c(s,GB)=17.52 5.04 d(s,GB)=9.44 4.97 exact
+logs_sealed.log fluidlog 46132207 c(s,GB)=131.15 5.59 d(s,GB)=9.15 3.71 exact
+chat_sealed.jsonl zstd-3 194658814 c(s,GB)=1.22 0.17 d(s,GB)=2.06 0.01 exact
+chat_sealed.jsonl zstd-19 --long=27 138114045 c(s,GB)=47.43 2.16 d(s,GB)=1.76 0.14 exact
+chat_sealed.jsonl bsc-b1000e2 104189038 c(s,GB)=18.09 4.20 d(s,GB)=14.12 4.08 exact
+chat_sealed.jsonl fluidlog 67834522 c(s,GB)=48.36 6.25 d(s,GB)=17.32 3.44 exact

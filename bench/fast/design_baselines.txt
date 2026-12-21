@@ -1,0 +1,14 @@
+== logs_design.log
+zstd -3 70159137 c=0.16 d=1.09 exact
+zstd -19 --long=27 33495805 c=39.91 d=0.88 exact
+bsc b128 e1 42733622 c=2.94 d=1.90 exact
+ours b128 e1 43304968 c=3.02 d=2.31 exact
+bsc b1000 e2 42469698 c=12.26 d=7.02 exact
+ours b1000 e2 43024622 c=13.21 d=7.54 exact
+== chat_design.jsonl
+zstd -3 63375810 c=0.14 d=0.23 exact
+zstd -19 --long=27 45526367 c=25.81 d=0.32 exact
+bsc b128 e1 37777080 c=2.25 d=1.56 exact
+ours b128 e1 37771580 c=2.14 d=1.68 exact
+bsc b1000 e2 36166600 c=6.09 d=4.50 exact
+ours b1000 e2 36176850 c=5.42 d=4.70 exact

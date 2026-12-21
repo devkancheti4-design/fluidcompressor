@@ -1,0 +1,8 @@
+logs_sealed.log zstd-3 cpu_c=1.17 cpu_d=1.47
+logs_sealed.log zstd-19 --long=27 cpu_c=492.57 cpu_d=1.69
+logs_sealed.log bsc-b1000e2 cpu_c=17.17 cpu_d=8.73
+logs_sealed.log fluidlog cpu_c=247.81 cpu_d=8.42 exact
+chat_sealed.jsonl zstd-3 cpu_c=2.48 cpu_d=1.71
+chat_sealed.jsonl zstd-19 --long=27 cpu_c=363.68 cpu_d=1.57
+chat_sealed.jsonl bsc-b1000e2 cpu_c=17.93 cpu_d=13.22
+chat_sealed.jsonl fluidlog cpu_c=175.53 cpu_d=16.72 exact
