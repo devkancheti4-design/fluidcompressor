@@ -14,6 +14,12 @@
 #include "teach_law.h"
 #include "fluid_tables.h"
 #include "plat.h"
+/* the command line keeps its old behaviour: the library returns -1 on out of memory or a size of 4 GB or more */
+static size_t fl_c(const uint8_t *m, size_t ml, const uint8_t *in, size_t n, uint8_t *out) {
+    size_t z = fluid_compress(m, ml, in, n, out);
+    if (z == (size_t)-1) { fprintf(stderr, n >= 0xFFFFFFF0u ? "fluid: inputs of 4 GB or more are not supported\n" : "fluid: out of memory\n"); exit(2); }
+    return z;
+}
 
 #define ZCAP(n) ((n) + (n) / 8 + 128)
 static const char *CL[6] = {"none", "logs", "chat", "emb", "lp", "text"};
@@ -92,7 +98,7 @@ static size_t fl_compress(const uint8_t *in, size_t n, uint8_t *out, Route *r) {
         uint8_t *bufs[2] = {out, xalloc(ZCAP(n) + 1)}, *best = NULL; int w = 0, bc = 0, ba = 0; size_t bz = 0;
         for (int c = 0; c < 6; c++) {
             int a = teach_act(c, n); const uint8_t *m = memory(c, a, &ml);
-            size_t s = fluid_compress(m, ml, in, n, bufs[w] + 1);
+            size_t s = fl_c(m, ml, in, n, bufs[w] + 1);
             if (!best || s < bz) { best = bufs[w]; bz = s; bc = c; ba = a; w ^= 1; }
         }
         cls = bc; act = ba; z = bz;
@@ -100,7 +106,7 @@ static size_t fl_compress(const uint8_t *in, size_t n, uint8_t *out, Route *r) {
         free(bufs[1]);
     } else {
         act = teach_act(cls, n); const uint8_t *m = memory(cls, act, &ml);
-        z = fluid_compress(m, ml, in, n, out + 1);
+        z = fl_c(m, ml, in, n, out + 1);
     }
     out[0] = (uint8_t)(cls << 2 | act); r->cls = cls; r->act = act;
     return z + 1;
@@ -243,7 +249,7 @@ static int lg_of(size_t n) { int lg = 10; while (lg < 31 && ((size_t)1 << lg) < 
 static XModel *hive_warm(const uint8_t *mem, size_t ml, size_t total, uint8_t **bufp) {
     uint8_t *buf = xalloc(ml); memcpy(buf, mem, ml);
     XModel *x = xmodel_new(buf, total);                      /* total = memory + file: fixes the table size */
-    xgather(x); xcontexts(x); fluid_replay(x, buf, ml);
+    if (!x || (xgather(x), xcontexts(x), fluid_replay(x, buf, ml))) { fprintf(stderr, "fluid: out of memory\n"); exit(2); }
     *bufp = buf; return x;
 }
 static int same_shape(const XModel *x, const XModel *s) {      /* same table sizes: s can be copied into x's memory */
@@ -285,7 +291,7 @@ static size_t decode_piece(XModel *x, uint8_t *bw, size_t ml, const uint8_t *in,
     if (len < FHDR || memcmp(in, "FLD0", 4)) return (size_t)-1;                                       /* = fluid_decompress */
     size_t n = get32(in + 5);
     if (n > cap || get32(in + 17) != (uint32_t)ml) return (size_t)-1;
-    if (in[4] == 0) { memcpy(out, in + FHDR, n); return crc32(out, n) == get32(in + 9) ? n : (size_t)-1; }
+    if (in[4] == 0) { if (len - FHDR < n) return (size_t)-1; memcpy(out, in + FHDR, n); return crc32(out, n) == get32(in + 9) ? n : (size_t)-1; }
     AC a = {0, 0xFFFFFFFFu, 0, (uint8_t *)in + FHDR, (uint8_t *)in + len};
     for (int k = 0; k < 4; k++) a.x = (a.x << 8) | (a.p < a.e ? *a.p++ : 0);
     for (size_t i = ml; i < ml + n; i++) { int c = xcode_byte(x, &a, 0, 0); bw[i] = (uint8_t)c; xupdate(x, c); }
@@ -349,7 +355,7 @@ static void hive_worker(void *unused) {
             }
             if (HPHASE == 0) {
                 uint8_t *out = xalloc(ZCAP(n) + 1);
-                size_t z = x ? code_piece(x, bw, T->ml, T->mcrc, INB[T->file], n, out + 1) : fluid_compress(T->mem, T->ml, INB[T->file], n, out + 1);
+                size_t z = x ? code_piece(x, bw, T->ml, T->mcrc, INB[T->file], n, out + 1) : fl_c(T->mem, T->ml, INB[T->file], n, out + 1);
                 double t1 = plat_now(); out[0] = (uint8_t)(T->c << 2 | T->act);
                 lock_(); HBest *B = &BEST[T->file]; B->tcode += t1 - t0;
                 if (!B->have || z < B->z || (z == B->z && T->c < B->c)) { free(B->buf); B->buf = out; B->z = z; B->c = T->c; B->act = T->act; B->have = 1; out = NULL; }
