@@ -111,6 +111,20 @@ Context mixing is slow, and this is no exception:
 It fits data written once and kept, where storage costs more than CPU time: AI transcripts, logs, archives. It does not
 fit streaming or frequently read data.
 
+### fluidlog: random access and Loghub
+
+`fluidlog` archives end with a small index (16 bytes per chunk), so any line range can be read without unpacking the whole archive:
+
+```
+fluidlog c app.log app.flg            # compress
+fluidlog x app.flg 1000000 20 -       # print lines 1,000,001-1,000,020
+fluidlog d app.flg app.log            # full restore, byte-exact
+```
+
+Chunks always end on a line. For files over 64 MB, a machine-authored ACCESS law picks the chunk size (8 MB, 32 MB or whole) from a 256 MB sample: the smallest chunk that costs no size. Numbers, separators and repeated line templates are coded by three more machine-authored integer laws.
+
+Same-machine comparison with Denum (ASE 2024), LogShrink (ICSE 2024) and zstd -19 on 10 Loghub datasets: [fluidlog-loghub-bench](https://github.com/devkancheti4-design/fluidlog-loghub-bench).
+
 ## How it works
 
 1. **Eyes.** Eight byte statistics of the first 64 KB (high bytes, zeros, digits, JSON marks, markup, letters, newlines,
