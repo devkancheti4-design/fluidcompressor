@@ -25,8 +25,19 @@ Results on public data (12 threads, every round trip exact):
 | WildChat-1M JSONL, 921 MB | 138,114,045 | 67,834,522 | **−50.9%** |
 
 On AWS list prices fetched 21 Dec 2026, storing a raw TB for a year in S3 Standard costs $13.58 for logs and $21.30 for AI
-chat, against $23.56 and $46.32 with zstd -19. Decompression is 10–20 times slower than zstd's, so FluidFast suits data
-that is written once and read rarely. Full results, the cost model and the scripts that rebuild every number:
+chat, against $23.56 and $46.32 with zstd -19.
+
+**Parallel decompression (29 Dec 2026).** Every column of a chunk now decodes at once, the word stream is cut into 128 MB
+blocks, several chunks decode in flight (the machine-authored INFLIGHT law sets how many, from cores and RAM, exact over all
+65,536 inputs), and repeated JSON floats are printed once. Same Mac (M4 Pro, 12 cores), real seconds, every round trip exact:
+
+| file | zstd -19 --long size / comp / decomp | fluidlog size / comp / decomp | decomp before |
+|---|---:|---:|---:|
+| Loghub HDFS, 1.00 GB | 62,019,358 / 79.3 s / 0.67 s | **46,097,621** / **24.0 s** / 3.17 s | 8.05 s |
+| Loghub BGL, 743 MB | 33,495,805 / 54.8 s / 0.38 s | **21,893,224** / **19.9 s** / 1.29 s | 12.9 s |
+| WildChat-1M JSONL, 921 MB | 138,114,045 / 64.2 s / 0.77 s | **68,203,489** / **20.4 s** / 14.5 s | 23.8 s |
+
+Decompression is still 4–19 times slower than zstd's, so FluidFast suits data that is written once and read rarely. Full results, the cost model and the scripts that rebuild every number:
 `bench/fast/RESULTS_FAST.md` and `bench/fast/COST.md`.
 
 ## Results

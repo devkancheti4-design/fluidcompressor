@@ -1,0 +1,2 @@
+/* INFLIGHT: chunks in flight = max(1, min(cores, RAM budget / (3 x chunk))); x = cores | budget<<6. Exact over all 65,536 inputs. */
+static inline int L_INFLIGHT(int x){ return ((1 + (((((((x)))) >> 6) + (((((((x)))) & 63) - (((((((x)))))) >> 6)) & ((((((((x))))) & 63) - ((((((((x))))))) >> 6)) >> 31))) - 1)) - ((((((((((x)))))) >> 6) + (((((((((x)))))) & 63) - (((((((((x)))))))) >> 6)) & ((((((((((x))))))) & 63) - ((((((((((x))))))))) >> 6)) >> 31))) - 1) >> 31)); }
