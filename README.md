@@ -125,7 +125,7 @@ Chunks always end on a line. For files over 64 MB, a machine-authored ACCESS law
 
 A second layout (mode 4, `src/fast/tslog.h`) splits each line into a template and typed value streams: each variable token is cut into a literal prefix, a numeric core and a literal suffix, and each stream is coded as plain text, decimal deltas, times of day, or digit-run columns, whichever is smallest; the result is packed with xz. A machine-authored GATE law picks the layout from a 1 MB mini-trial, so only the winning layout is built (1.3-3x faster compression, same sizes). Files over 256 MB are compressed with two chunk sizes and the smaller archive is kept.
 
-Same-machine comparison with DeLog (TOSEM 2025), Denum (ASE 2024), LogShrink (ICSE 2024) and zstd -19 on 10 Loghub datasets: [fluidlog-loghub-bench](https://github.com/devkancheti4-design/fluidlog-loghub-bench).
+Same-machine comparison with DeLog, Denum (ASE 2024), LogShrink (ICSE 2024) and zstd -19 on 10 Loghub datasets: [fluidlog-loghub-bench](https://github.com/devkancheti4-design/fluidlog-loghub-bench).
 
 ## How it works
 
