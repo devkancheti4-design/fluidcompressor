@@ -200,7 +200,15 @@ static size_t fl_dec_chunk(const unsigned char*in,unsigned char**outp,size_t*Np)
   int mode=in[4]; uint64_t N; memcpy(&N,in+5,8); unsigned char*out=malloc(N+256); const unsigned char*p=in+13; size_t on;
   if(mode==0) on=json_dec(p,out); else if(mode==1) on=log_dec(p,out); else { size_t k; unsigned char*t=get_section(&p,&k); free(out); out=t; on=k; }
   *outp=out; *Np=N; return on; }
-typedef struct { unsigned char*in; size_t n; int dec; Buf o; unsigned char*out; size_t on; } PJ;   /* one chunk job */
+typedef struct { unsigned char*in; size_t n; int dec; Buf o; unsigned char*out; size_t on; uint32_t crc; } PJ;
+static uint32_t CRCT[256];
+#if defined(__ARM_FEATURE_CRC32)
+#include <arm_acle.h>
+static uint32_t crc32b(const unsigned char*p,size_t n){ uint32_t c=0xFFFFFFFFu; size_t i=0; for(;i+8<=n;i+=8){ uint64_t v; memcpy(&v,p+i,8); c=__crc32d(c,v); } for(;i<n;i++) c=__crc32b(c,p[i]); return c^0xFFFFFFFFu; }
+#else
+static uint32_t crc32b(const unsigned char*p,size_t n){ if(!CRCT[1]) for(uint32_t i=0;i<256;i++){ uint32_t c=i; for(int k=0;k<8;k++) c=c&1?0xEDB88320u^(c>>1):c>>1; CRCT[i]=c; }
+  uint32_t c=0xFFFFFFFFu; for(size_t i=0;i<n;i++) c=CRCT[(c^p[i])&255]^(c>>8); return c^0xFFFFFFFFu; }
+#endif   /* one chunk job */
 static void*pj_run(void*a){ PJ*j=a; if(!j->dec){ memset(&j->o,0,sizeof j->o); fl_enc_chunk(j->in,j->n,&j->o); }
   else { size_t N; j->on=fl_dec_chunk(j->in,&j->out,&N); } return 0; }
 /* streaming container FLG2: [FLG2] then records [u64 raw][u64 len][FLG1 record], ended by raw=0.
@@ -211,22 +219,36 @@ int main(int argc,char**argv){
   CODR=getenv("CODER")?atoi(getenv("CODER")):2;
   NTH=getenv("THREADS")?atoi(getenv("THREADS")):(int)sysconf(_SC_NPROCESSORS_ONLN);
   size_t CH=(size_t)(getenv("CHUNK_MB")?atoi(getenv("CHUNK_MB")):1024)<<20;
-  { struct stat hs; char mg[4]={0}; FILE*hf=fopen(argv[2],"rb"); if(hf){ if(fread(mg,1,4,hf)){} fclose(hf); }
+  { struct stat ss; if(strcmp(argv[2],"-") && !stat(argv[2],&ss) && !S_ISREG(ss.st_mode)) argv[2]="-"; }
+  if(strcmp(argv[2],"-") && strcmp(argv[3],"-")){ struct stat hs; char mg[4]={0}; FILE*hf=fopen(argv[2],"rb"); if(hf){ if(fread(mg,1,4,hf)){} fclose(hf); }
     int big_text=0; if(argv[1][0]=='c' && !stat(argv[2],&hs) && (size_t)hs.st_size>((size_t)64<<20)){ unsigned char*sm=malloc(65536); FILE*sf=fopen(argv[2],"rb"); size_t k=sf?fread(sm,1,65536,sf):0; if(sf) fclose(sf); big_text = route_of(sm,k)==2; free(sm); }
     if(big_text && !getenv("NO_HIVE")){   /* the ROUTE law: text goes to the hive, logs and JSON keep their field coders (streamed) */ FILE*g=fopen(argv[3],"wb"); int r=hive_c(argv[2],g); fclose(g); return r; }
     if(argv[1][0]=='d' && !memcmp(mg,"FLH1",4)){ FILE*g=fopen(argv[3],"wb"); int r=hive_d(argv[2],g); fclose(g); return r; } }
-  FILE*f=fopen(argv[2],"rb"); if(!f){perror(argv[2]);return 1;} FILE*g=fopen(argv[3],"wb"); if(!g){perror(argv[3]);return 1;}
-  int cores=(int)sysconf(_SC_NPROCESSORS_ONLN); int memu=(int)((getenv("MEM_MB")?atol(getenv("MEM_MB")):4096)/(3*(CH>>20))); if(memu>1023)memu=1023;
+  int isin=!strcmp(argv[2],"-"), isout=!strcmp(argv[3],"-");
+  FILE*f=isin?stdin:fopen(argv[2],"rb"); if(!f){perror(argv[2]);return 1;} FILE*g=isout?stdout:fopen(argv[3],"wb"); if(!g){perror(argv[3]);return 1;}
+  int cores=getenv("THREADS")?atoi(getenv("THREADS")):(int)sysconf(_SC_NPROCESSORS_ONLN); if(cores<1)cores=1; int memu=(int)((getenv("MEM_MB")?atol(getenv("MEM_MB")):4096)/(3*(CH>>20))); if(memu>1023)memu=1023;
   int K=L_INFLIGHT((cores>63?63:cores)|memu<<6); NTH=cores;             /* chunks in flight (machine-authored INFLIGHT law); the shared word stage gets every core */
-  if(argv[1][0]=='c'){ size_t tot=0,zt=0; fwrite("FLG2",1,4,g); PJ*J=calloc(K,sizeof(PJ)); pthread_t*T=calloc(K,sizeof(pthread_t)); int eof=0;
-    while(!eof){ int m=0; for(;m<K;m++){ J[m].in=malloc(CH+64); J[m].n=fread(J[m].in,1,CH,f); if(!J[m].n){free(J[m].in);eof=1;break;} J[m].dec=0; pthread_create(&T[m],0,pj_run,&J[m]); }
-      for(int i=0;i<m;i++){ pthread_join(T[i],0); uint64_t R=J[i].n,L=J[i].o.n; fwrite(&R,8,1,g); fwrite(&L,8,1,g); fwrite(J[i].o.b,1,J[i].o.n,g); free(J[i].o.b); free(J[i].in); tot+=J[i].n; zt+=16+L; }
+  /* FLG3 record: [u64 raw][u64 len][u32 crc32(compressed)][u32 crc32(raw)][len bytes]; ended by raw=0, then u64 total raw. */
+  if(argv[1][0]=='c'){ size_t tot=0,zt=0; fwrite("FLG3",1,4,g); PJ*J=calloc(K,sizeof(PJ)); pthread_t*T=calloc(K,sizeof(pthread_t)); int eof=0;
+    while(!eof){ int m=0; for(;m<K;m++){ J[m].in=malloc(CH+64); size_t n=0,r; while(n<CH && (r=fread(J[m].in+n,1,CH-n,f))>0) n+=r; J[m].n=n; if(!n){free(J[m].in);eof=1;break;} J[m].dec=0; pthread_create(&T[m],0,pj_run,&J[m]); }
+      for(int i=0;i<m;i++){ pthread_join(T[i],0); uint64_t R=J[i].n,L=J[i].o.n; uint32_t cz=crc32b(J[i].o.b,L), cr=crc32b(J[i].in,R);
+        fwrite(&R,8,1,g); fwrite(&L,8,1,g); fwrite(&cz,4,1,g); fwrite(&cr,4,1,g); fwrite(J[i].o.b,1,J[i].o.n,g); free(J[i].o.b); free(J[i].in); tot+=J[i].n; zt+=24+L; }
       if(m<K) eof=1; }
-    uint64_t z=0; fwrite(&z,8,1,g); fclose(g); fclose(f); fprintf(stderr,"in %zu out %zu (in flight %d)\n",tot,zt+12,K); }
-  else { char mg[4]; if(fread(mg,1,4,f)!=4||memcmp(mg,"FLG2",4)){fprintf(stderr,"not FLG2\n");return 1;}
-    PJ*J=calloc(K,sizeof(PJ)); pthread_t*T=calloc(K,sizeof(pthread_t)); int end=0;
-    while(!end){ int m=0; for(;m<K;m++){ uint64_t R,L; if(fread(&R,8,1,f)!=1) return 1; if(!R){end=1;break;} if(fread(&L,8,1,f)!=1) return 1;
-        J[m].in=malloc(L+64); if(fread(J[m].in,1,L,f)!=L) return 1; J[m].n=R; J[m].dec=1; pthread_create(&T[m],0,pj_run,&J[m]); }
-      for(int i=0;i<m;i++){ pthread_join(T[i],0); if(J[i].on!=J[i].n){fprintf(stderr,"size mismatch\n");return 1;} fwrite(J[i].out,1,J[i].on,g); free(J[i].out); free(J[i].in); } }
-    fclose(g); fclose(f); }
+    uint64_t z=0,T64=tot; fwrite(&z,8,1,g); fwrite(&T64,8,1,g); if(fflush(g)||ferror(g)){fprintf(stderr,"write error\n");return 1;} if(!isout) fclose(g); fprintf(stderr,"in %zu out %zu (in flight %d)\n",tot,zt+20,K); }
+  else { char mg[4]; if(fread(mg,1,4,f)!=4||(memcmp(mg,"FLG3",4)&&memcmp(mg,"FLG2",4))){fprintf(stderr,"fluidlog: not a fluidlog archive\n");return 2;}
+    int v3=!memcmp(mg,"FLG3",4); off_t fsz=-1; struct stat fs; if(!isin && !fstat(fileno(f),&fs) && S_ISREG(fs.st_mode)) fsz=fs.st_size;
+    #define BAD(msg) do{ fprintf(stderr,"fluidlog: corrupt archive (%s)\n",msg); if(!isout){fclose(g); unlink(argv[3]);} return 2; }while(0)
+    PJ*J=calloc(K,sizeof(PJ)); pthread_t*T=calloc(K,sizeof(pthread_t)); int end=0; uint64_t got=0;
+    while(!end){ int m=0; for(;m<K;m++){ uint64_t R,L; uint32_t cz=0,cr=0; if(fread(&R,8,1,f)!=1) BAD("truncated");
+        if(!R){ end=1; break; }
+        if(fread(&L,8,1,f)!=1) BAD("truncated"); if(v3 && (fread(&cz,4,1,f)!=1||fread(&cr,4,1,f)!=1)) BAD("truncated");
+        if(R>((uint64_t)8<<30) || L>R+R/2+((uint64_t)64<<20) || (fsz>=0 && (off_t)L>fsz)) BAD("bad length");
+        J[m].in=malloc(L+64); if(!J[m].in) BAD("length too large"); if(fread(J[m].in,1,L,f)!=L) BAD("truncated");
+        if(v3 && crc32b(J[m].in,L)!=cz) BAD("CRC-32 mismatch before decoding");
+        J[m].n=R; J[m].crc=cr; J[m].dec=1; got+=R; pthread_create(&T[m],0,pj_run,&J[m]); }
+      int bad=0; for(int i=0;i<m;i++){ pthread_join(T[i],0); if(J[i].on!=J[i].n || (v3 && crc32b(J[i].out,J[i].on)!=J[i].crc)) bad=1; }
+      if(bad) BAD("CRC-32 mismatch after decoding");
+      for(int i=0;i<m;i++){ fwrite(J[i].out,1,J[i].on,g); free(J[i].out); free(J[i].in); } }
+    if(v3){ uint64_t tt; if(fread(&tt,8,1,f)!=1||tt!=got) BAD("bad trailer"); }
+    if(fflush(g)||ferror(g)){fprintf(stderr,"write error\n");return 1;} if(!isout) fclose(g); if(!isin) fclose(f); }
   return 0; }

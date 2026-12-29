@@ -37,7 +37,14 @@ blocks, several chunks decode in flight (the machine-authored INFLIGHT law sets 
 | Loghub BGL, 743 MB | 33,495,805 / 54.8 s / 0.38 s | **21,893,224** / **19.9 s** / 1.29 s | 12.9 s |
 | WildChat-1M JSONL, 921 MB | 138,114,045 / 64.2 s / 0.77 s | **68,203,489** / **20.4 s** / 14.5 s | 23.8 s |
 
-Decompression is still 4–19 times slower than zstd's, so FluidFast suits data that is written once and read rarely. Full results, the cost model and the scripts that rebuild every number:
+Decompression is still 4–19 times slower than zstd's, so FluidFast suits data that is written once and read rarely.
+
+**Safety (format FLG3, 29 Dec 2026).** Every chunk carries a CRC-32 of its compressed bytes (checked before decoding) and of its raw
+bytes (checked after), with bounded lengths and an end trailer. In tests, 210 byte flips (header, route, length, payload) and
+cuts at 10%, 50%, 99% and in the trailer were all rejected with exit code 2 and no output file: no crash, no wrong bytes.
+`-` (or any pipe) works for input and output: `cat app.log | ./fluidlog c - - > app.flg`, `./fluidlog d - - < app.flg`.
+Old FLG2 archives still decode. Peak RAM is about 3.7–4.3 GB with the default 1 GB chunks (zstd -19 --long: 0.13 GB to
+decompress); set `CHUNK_MB` lower for small containers. Full results, the cost model and the scripts that rebuild every number:
 `bench/fast/RESULTS_FAST.md` and `bench/fast/COST.md`.
 
 ## Results
