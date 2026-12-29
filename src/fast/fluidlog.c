@@ -1,3 +1,4 @@
+#include <sys/wait.h>
 /* fluidlog.c - FluidFast for logs and AI transcripts. Three modes, picked by the ROUTE law from the first 64 KB:
    JSON  (JSON lines): the float law - every number whose exact text is Python's repr of a float32 value becomes a
          marker in the text and 4 bytes (ORD32 order) in a per-field stream; text -> word transform + libbsc.
@@ -251,6 +252,10 @@ static size_t json_dec(const unsigned char*p,unsigned char*out){
     out[o++]=c; trk(&t,c); }
   free(F); return o; }
 /* one chunk <-> one FLG1 record (route + sections), as before */
+#include "tslog.h"
+#include <time.h>
+static double now_s(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec*1e-9; }
+static inline int L_GATE(int x){ return (1 + ((31 - x) >> 31)); }   /* machine-authored: 1 = new layout when the mini-trial ratio is under 32/32 */
 static void fl_enc_chunk(const unsigned char*in,size_t n,Buf*o){
 #if defined(PURE_C_FAST)
   zq_k=0; zd_k=0;
@@ -258,11 +263,30 @@ static void fl_enc_chunk(const unsigned char*in,size_t n,Buf*o){
   int mode=route_of(in,n); if(mode==1 && NUMV) mode=3; uint64_t N=n; bput(o,"FLG1",4); bput1(o,(unsigned char)mode); bput(o,&N,8);
   if(mode==0) json_enc(in,n,o);
   else if(mode==3){ int sp=L_SEP(stable(in,n,'|') | stable(in,n,'\t')<<1); unsigned char c=sp==2?'\t':sp==1?'|':' ';
-    int MAX=getenv("FL_MAX")!=0; size_t m = (!MAX && n>((size_t)8<<20)) ? ((size_t)8<<20) : n; while(m<n && in[m-1]!='\n') m++;   /* pick on an 8 MB sample (FL_MAX=1: whole chunk) */
-    unsigned char cs[2]={c,' '}; size_t best=(size_t)-1; int bc=0,bt=0;
+    int MAX=getenv("FL_MAX")!=0; size_t m=n; const unsigned char*smp=in; unsigned char*sbuf=0;
+    size_t PIECE=n>((size_t)256<<20)?((size_t)8<<20):((size_t)2<<20);                        /* bigger pieces for big chunks */
+    if(!MAX && n>((size_t)8<<20)){ sbuf=malloc(PIECE*4+((size_t)1<<20)); m=0;                            /* pick on four 2 MB pieces spread over the chunk (FL_MAX=1: whole chunk) */
+      for(int k=0;k<4;k++){ size_t a=n/4*k, b; while(a>0 && a<n && in[a-1]!='\n') a++; b=a+PIECE; if(b>n) b=n; while(b<n && in[b-1]!='\n') b++; if(b-a>PIECE+((size_t)1<<18)) b=a+PIECE+((size_t)1<<18); memcpy(sbuf+m,in+a,b-a); m+=b-a; }
+      smp=sbuf; }
+    double T0=now_s(); unsigned char cs[2]={c,' '}; size_t best=(size_t)-1; int bc=0,bt=0;
     int pk[4][KF+1], bp[KF+1];
-    for(int ci=0;ci<(c!=' '?2:1);ci++) for(int tp=0;tp<2;tp++){ int*pp=pk[ci*2+tp]; for(int f=0;f<=KF;f++) pp[f]=-1;
-      Buf b={0}; log_enc(in,m,&b,cs[ci],tp,pp); if(b.n<best){best=b.n;bc=ci;bt=tp;} free(b.b); }
+    int gate=-1, msp=-1;                                                                                  /* GATE law (machine-authored): mini-trial on 1 MB picks the layout family */
+    if(!MAX && !getenv("NO_GATE") && m>((size_t)2<<20)){ unsigned char*mb=malloc((size_t)1<<21); size_t mm=0;
+      for(int k=0;k<4;k++){ size_t a=m/4*k,b; while(a>0&&a<m&&smp[a-1]!='\n') a++; b=a+((size_t)1<<18); if(b>m) b=m; while(b<m&&smp[b-1]!='\n') b++; if(b-a>((size_t)3<<18)) b=a+((size_t)3<<18); memcpy(mb+mm,smp+a,b-a); mm+=b-a; }
+      size_t Lm=(size_t)-1,Tm=(size_t)-1; int tq[KF+1];
+      for(int ci=0;ci<(c!=' '?2:1);ci++) for(int tp=0;tp<2;tp++){ for(int f=0;f<=KF;f++) tq[f]=-1; Buf b={0}; log_enc(mb,mm,&b,cs[ci],tp,tq); if(b.n<Lm) Lm=b.n; free(b.b); }
+      for(int sp=0;sp<2;sp++){ Buf t={0}; if(ts_enc(mb,mm,&t,sp) && t.n<Tm){ Tm=t.n; msp=sp; } free(t.b); }
+      if(Tm!=(size_t)-1 && Lm){ size_t q=Tm*32/Lm; if(q>63) q=63; gate=L_GATE((int)q); } else gate=0; free(mb);
+      if(getenv("TDBG")) fprintf(stderr,"T gate %d L=%zu T=%zu %.2f\n",gate,Lm,Tm,now_s()-T0); }
+    for(int ci=0;ci<(c!=' '?2:1);ci++) for(int tp=0;tp<2;tp++){ int*pp=pk[ci*2+tp]; for(int f=0;f<=KF;f++) pp[f]=-1; if(gate==1) continue;
+      Buf b={0}; log_enc(smp,m,&b,cs[ci],tp,pp); if(getenv("TRDBG")) fprintf(stderr,"TR log %d %d %zu %zu\n",ci,tp,b.n,m); if(b.n<best){best=b.n;bc=ci;bt=tp;} free(b.b); }
+    double T1=now_s(); if(getenv("FORCE_TS")) best=(size_t)-1;
+    if(!getenv("NO_TS") && gate!=0){ int bs=-1; if(gate==1 && !getenv("FULL_SPLIT") && m>((size_t)16<<20)) bs=msp; else for(int sp=0;sp<2;sp++){ Buf t={0}; int okt=ts_enc(smp,m,&t,sp); if(getenv("TRDBG")) fprintf(stderr,"TR ts %d %zu %d\n",sp,t.n,okt); if(okt && t.n<best){ best=t.n; bs=sp; } free(t.b); }   /* template/shape streams, whole tokens or DELIM-cut, kept only when smaller on the sample */
+      double T2=now_s(); if(getenv("TDBG")) fprintf(stderr,"T log-trials %.2f ts-trials %.2f\n",T1-T0,T2-T1);
+      if(bs>=0){ free(sbuf); o->b[o->n-9]=4; if(ts_enc(in,n,o,bs)){ if(getenv("TDBG")) fprintf(stderr,"T ts-final %.2f\n",now_s()-T2); return; } o->b[o->n-9]=3; sbuf=0; } }
+    if(gate==1){ best=(size_t)-1; for(int ci=0;ci<(c!=' '?2:1);ci++) for(int tp=0;tp<2;tp++){ int*pp=pk[ci*2+tp]; for(int f=0;f<=KF;f++) pp[f]=-1;   /* new layout failed: run the old-layout trials after all */
+        Buf b={0}; log_enc(smp,m,&b,cs[ci],tp,pp); if(b.n<best){best=b.n;bc=ci;bt=tp;} free(b.b); } }
+    free(sbuf);
     memcpy(bp,pk[bc*2+bt],sizeof bp); log_enc(in,n,o,cs[bc],bt,bp); }                                                   /* superset over {SEP choice, space} x {templates off, on} */
   else if(mode==1) log_enc(in,n,o,' ',0,0); else put_section(o,in,n,1); }
 static size_t fl_dec_chunk(const unsigned char*in,unsigned char**outp,size_t*Np){
@@ -270,7 +294,7 @@ static size_t fl_dec_chunk(const unsigned char*in,unsigned char**outp,size_t*Np)
   zq_k=0; zd_k=0;
 #endif
   int mode=in[4]; uint64_t N; memcpy(&N,in+5,8); unsigned char*out=malloc(N+256); const unsigned char*p=in+13; size_t on;
-  if(mode==0) on=json_dec(p,out); else if(mode==1||mode==3) on=log_dec(p,out,mode==3); else { size_t k; unsigned char*t=get_section(&p,&k); free(out); out=t; on=k; }
+  if(mode==0) on=json_dec(p,out); else if(mode==4) on=ts_dec(p,out,N+256); else if(mode==1||mode==3) on=log_dec(p,out,mode==3); else { size_t k; unsigned char*t=get_section(&p,&k); free(out); out=t; on=k; }
   *outp=out; *Np=N; return on; }
 typedef struct { unsigned char*in; size_t n; int dec; Buf o; unsigned char*out; size_t on; uint32_t crc; } PJ;
 static uint32_t CRCT[256];
@@ -298,11 +322,11 @@ static size_t sample_size(const unsigned char*in,size_t n,size_t ch){        /* 
 static size_t pick_chunk(const char*path){                                  /* returns chunk bytes, chosen by the ACCESS law */
   FILE*f=fopen(path,"rb"); if(!f) return (size_t)1024<<20; struct stat st; if(fstat(fileno(f),&st)||!S_ISREG(st.st_mode)||st.st_size<((off_t)64<<20)){ fclose(f); return (size_t)1024<<20; }
   size_t n=(size_t)st.st_size; if(n>((size_t)256<<20)) n=(size_t)256<<20; unsigned char*b=malloc(n+64); n=fread(b,1,n,f); fclose(f); n=cut_line(b,n,n);
-  const int ks[3]={3,5,7}; size_t sz[3],best=(size_t)-1;
-  for(int i=0;i<3;i++){ sz[i]=sample_size(b,n,ks[i]==7?n:((size_t)1<<ks[i])<<20); if(sz[i]<best) best=sz[i]; }
+  const int ks[3]={3,5,6}; size_t sz[3],best=(size_t)-1;
+  for(int i=0;i<3;i++){ sz[i]=sample_size(b,n,ks[i]==6?n:((size_t)1<<ks[i])<<20); if(sz[i]<best) best=sz[i]; }
   int mask=0; for(int i=0;i<3;i++) if(sz[i]<=best) mask|=1<<ks[i]; int k=L_ACCESS(mask); free(b);
   if(getenv("SECDBG")) fprintf(stderr,"access: 8MB %zu 32MB %zu whole %zu -> k=%d\n",sz[0],sz[1],sz[2],k);
-  return k>=7?(size_t)1024<<20:((size_t)1<<k)<<20; }
+  return k>=6?(size_t)1024<<20:((size_t)1<<k)<<20; }   /* bit 6 = whole file (inside the law's 7-bit domain) */
 int main(int argc,char**argv){
   if(argc<4){fprintf(stderr,"fluidlog c|d IN OUT\n");return 1;}
   ff_init(); for(int c=0;c<256;c++) DIG[c]=(unsigned char)L_ISDIG(c);
@@ -335,7 +359,16 @@ int main(int argc,char**argv){
     if(g!=stdout) fclose(g); fclose(f); return 0; }
   int isin=!strcmp(argv[2],"-"), isout=!strcmp(argv[3],"-");
   FILE*f=isin?stdin:fopen(argv[2],"rb"); if(!f){perror(argv[2]);return 1;} FILE*g=isout?stdout:fopen(argv[3],"wb"); if(!g){perror(argv[3]);return 1;}
-  if(argv[1][0]=='c' && !isin && !getenv("CHUNK_MB")){ NTH=getenv("THREADS")?atoi(getenv("THREADS")):(int)sysconf(_SC_NPROCESSORS_ONLN); CH=pick_chunk(argv[2]); }
+  if(argv[1][0]=='c' && !isin && !getenv("CHUNK_MB")){ NTH=getenv("THREADS")?atoi(getenv("THREADS")):(int)sysconf(_SC_NPROCESSORS_ONLN); CH=pick_chunk(argv[2]);
+    struct stat st; if(!isout && !stat(argv[2],&st) && st.st_size>((off_t)256<<20) && CH!=((size_t)32<<20)){   /* big file: keep the smaller of the law's choice and 32 MB chunks, measured on the real file */
+      fclose(f); fclose(g); char ta[4096],tb[4096],mb[16]; snprintf(ta,sizeof ta,"%s.tmpA",argv[3]); snprintf(tb,sizeof tb,"%s.tmpB",argv[3]);
+      const char*outs[2]={ta,tb}; size_t chs[2]={CH>>20,32}; off_t sz[2]={-1,-1};
+      for(int i=0;i<2;i++){ pid_t pid=fork(); if(!pid){ snprintf(mb,sizeof mb,"%zu",chs[i]); setenv("CHUNK_MB",mb,1); { char*av[]={argv[0],"c",argv[2],(char*)outs[i],0}; execvp(argv[0],av); } _exit(127); }
+        int stt=0; waitpid(pid,&stt,0); struct stat so; if(WIFEXITED(stt)&&!WEXITSTATUS(stt)&&!stat(outs[i],&so)) sz[i]=so.st_size; }
+      int w=(sz[1]>=0&&(sz[0]<0||sz[1]<sz[0]))?1:0; if(sz[w]<0){ fprintf(stderr,"fluidlog: compression failed\n"); return 1; }
+      if(rename(outs[w],argv[3])){ perror(argv[3]); return 1; } unlink(outs[1-w]);
+      if(getenv("SECDBG")) fprintf(stderr,"bigfile: %zuMB %lld vs 32MB %lld -> %s\n",chs[0],(long long)sz[0],(long long)sz[1],w?"32MB":"law");
+      return 0; } }
   int cores=getenv("THREADS")?atoi(getenv("THREADS")):(int)sysconf(_SC_NPROCESSORS_ONLN); if(cores<1)cores=1; int memu=(int)((getenv("MEM_MB")?atol(getenv("MEM_MB")):4096)/(3*(CH>>20))); if(memu>1023)memu=1023;
   int K=L_INFLIGHT((cores>63?63:cores)|memu<<6); NTH=cores;             /* chunks in flight (machine-authored INFLIGHT law); the shared word stage gets every core */
   /* FLG3 record: [u64 raw][u64 len][u32 crc32(compressed)][u32 crc32(raw)][len bytes]; ended by raw=0, then u64 total raw. */

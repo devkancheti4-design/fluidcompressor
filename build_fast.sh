@@ -14,6 +14,6 @@ echo "built ./fluidfast"
 # fluidlog: logs and AI transcripts (needs libzstd: brew install zstd / apt install libzstd-dev)
 ZI=${ZSTD_INC:-$( [ -d /opt/homebrew/include ] && echo /opt/homebrew/include || echo /usr/include )}
 ZL=${ZSTD_LIB:-$( [ -d /opt/homebrew/lib ] && echo /opt/homebrew/lib || echo /usr/lib )}
-${CC:-cc} -std=c11 -O2 -fwrapv -w -Ithird_party/libbsc -Isrc/fast -I$ZI src/fast/fluidlog.c build/libbsc/*.o -o fluidlog -L$ZL -lzstd -lpthread -lstdc++ -lm
+${CC:-cc} -std=c11 -O2 -fwrapv -w -Ithird_party/libbsc -Isrc/fast -I$ZI src/fast/fluidlog.c build/libbsc/*.o -o fluidlog -L$ZL -lzstd -llzma -lpthread -lstdc++ -lm
 ${CC:-cc} -std=c11 -O2 -fwrapv -w proofs/log_prove.c -o build/log_prove && ./build/log_prove
 echo "built ./fluidlog"
